@@ -4,6 +4,7 @@ import './styles.css';
 import { connect, isDemoRunning, startDemo } from './core/connection';
 import { store } from './core/store';
 import { Hud } from './ui/hud';
+import { mountConsolePanel } from './ui/console-panel';
 import { World } from './world/World';
 import type { ThemeName } from './world/palette';
 
@@ -16,6 +17,7 @@ if (new URLSearchParams(location.search).has('app')) {
 const stage = document.createElement('div');
 stage.className = 'stage';
 app.append(stage);
+mountConsolePanel(app);
 
 // ---------------------------------------------------------------- theme
 const THEME_KEY = 'agent-floor:theme';

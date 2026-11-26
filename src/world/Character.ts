@@ -11,7 +11,7 @@ const SEAT_H = 0.5;
 const STAND_H = 0.78;
 const WALK_SPEED = 1.7;
 
-type Mode = 'walking' | 'seated' | 'leaving' | 'gone';
+type Mode = 'walking' | 'seated' | 'standing' | 'leaving' | 'gone';
 
 // ---------------------------------------------------------------- badges
 // Shared canvas textures for the floating attention badges.
@@ -111,6 +111,8 @@ export class Character {
   private gestureUntil = 0;
   private phase: number;
   private onGone?: () => void;
+  /** Room-local path out to the place being visited (meeting, factory...), while away from the desk. */
+  private away: [number, number][] | null = null;
 
   constructor(agent: Agent) {
     this.id = agent.id;
@@ -273,12 +275,33 @@ export class Character {
     return Math.min(4.2, Math.max(WALK_SPEED, len / 9));
   }
 
+  /** Get up and walk to another place in the building, then stand there. */
+  visit(points: [number, number][]) {
+    if (this.mode === 'leaving' || this.mode === 'gone') return;
+    const back = this.away ? [...this.away].reverse().slice(1) : this.seat ? [...this.seat.path].reverse().slice(1) : [];
+    this.away = points;
+    this.mode = 'walking';
+    this.path = [...back, ...points].map(([x, z]) => new Vector3(x, 0, z));
+    this.speed = this.paceFor(this.path);
+  }
+
+  /** Walk back from a visit and sit down again. */
+  comeBack() {
+    if (!this.away || this.mode === 'leaving' || this.mode === 'gone') return;
+    const back = [...this.away].reverse().slice(1);
+    this.away = null;
+    this.mode = 'walking';
+    this.path = [...back, ...(this.seat?.path ?? [])].map(([x, z]) => new Vector3(x, 0, z));
+    this.speed = this.paceFor(this.path);
+  }
+
   /** Stand up and walk out along `exit` (office door, corridor, front door). */
   leave(exit: [number, number][], onGone: () => void) {
     if (this.mode === 'leaving' || this.mode === 'gone') return;
     this.mode = 'leaving';
     this.onGone = onGone;
-    const back = this.seat ? [...this.seat.path].reverse().slice(1) : [];
+    const from = this.away || this.seat?.path;
+    const back = from ? [...from].reverse().slice(1) : [];
     this.path = [...back, ...exit].map(([x, z]) => new Vector3(x, 0, z));
     this.speed = this.paceFor(this.path);
   }
@@ -349,7 +372,7 @@ export class Character {
         }
       }
       if (!this.path.length) {
-        if (this.mode === 'walking') this.mode = 'seated';
+        if (this.mode === 'walking') this.mode = this.away ? 'standing' : 'seated';
         else {
           this.fade.target = 0;
           if (this.fade.value < 0.03) {

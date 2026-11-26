@@ -1,3 +1,31 @@
+# VWI Headquarters (Agent Floor, customised)
+
+This fork turns Agent Floor into the virtual headquarters of **VietWood International Furniture (VWI)**, the simulated company in the `company-manager` repository. The engine, event protocol and integrations are unchanged; the company is described in one file, `shared/company.js`.
+
+What is different from upstream:
+
+- **Fixed departments.** CEO Office, Command Center, Sales, Finance, Procurement and Human Resources on the north wing; Design & Engineering, Production Management, Quality Control, Export & Logistics and the Warehouse Office on the south wing. They stay even when nobody is in them. Each has its own colour and a wall feature (video wall, revenue chart, wood sample board, drawings, certificates, shipping map...).
+- **Shared halls.** Boardroom and Employee Lounge close the north wing; the **Factory Floor** (wood processing → assembly → quality control → packing) and the **Warehouse** (raw materials, finished goods, shipping, with racking and a forklift) close the south wing.
+- **Agents work in their department.** Claude Code subagents named after VWI agents (`finance-agent`, `hr-agent`, ...) sit in their department's office; the session that runs them (the orchestrator) sits in the Command Center (`AGENT_FLOOR_TEAM`, set by the Operations Room).
+- **Agents walk to where the work is.** While an agent's current activity mentions a meeting or the boardroom, the factory line or an inspection, or the warehouse or a stock count, it walks down the corridor to that hall and stands there; it walks back to its desk when the activity changes or the task ends. Waiting for approval (wave, amber badge) and done (hop, green check) work everywhere.
+- **The Operations Room is docked on the right**: the company console with its Operations, Workflows and Knowledge Center tabs. Drag its left edge to resize, close it with ✕, reopen it from the button at the bottom right, or pop it out. Use `?console=http://host:port/` if it runs elsewhere.
+- **VWI demo.** With no agents connected, the demo shows VWI's departments working a contract.
+
+Run it next to the company console:
+
+```bash
+# in company-manager
+python tools/console.py
+# in this repo
+npm install
+npm run dev          # floor server + web app on http://localhost:5173
+agent-floor setup claude --project   # prints the hooks for company-manager/.claude/settings.json
+```
+
+To model another company, edit `shared/company.js`: departments, halls, which agent sits where, and the activity words that send agents to each hall. An empty `departments` list gives the original Agent Floor behaviour.
+
+---
+
 # Agent Floor
 
 A live 3D office for your coding agents.

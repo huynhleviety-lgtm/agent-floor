@@ -1,6 +1,7 @@
-import { Group, MeshStandardMaterial, PlaneGeometry, Vector3, type Camera } from 'three';
+import { Group, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Vector3, type Camera } from 'three';
 import { disposeKit, Kit } from './kit';
-import { G } from './materials';
+import { clay, G } from './materials';
+import { makeCanvas, UI_FONT } from './text';
 import { damp } from './motion';
 import { PALETTES, hash, type ThemeName } from './palette';
 import {
@@ -62,6 +63,7 @@ interface Unit {
   /** Door position measured from the unit's west edge. */
   door?: number;
   open?: boolean;
+  name?: string;
 }
 
 interface Section {
@@ -219,8 +221,8 @@ export class Building {
       out.push({ id: `office:${r.team.id}`, kind: 'office', side: r.side, x0, w: r.w, door: doorWorld - x0 });
     }
     for (const a of L.amenities) {
-      const open = a.kind === 'kitchen' || a.kind === 'lounge' || a.kind === 'games';
-      out.push({ id: `amenity:${a.side}:${a.kind}`, kind: a.kind, side: a.side, x0: a.rect.x - a.rect.w / 2, w: a.rect.w, door: open ? undefined : a.rect.w / 2, open });
+      const open = a.kind === 'kitchen' || a.kind === 'lounge' || a.kind === 'games' || a.kind === 'factory' || a.kind === 'warehouse';
+      out.push({ id: `amenity:${a.side}:${a.kind}`, kind: a.kind, side: a.side, x0: a.rect.x - a.rect.w / 2, w: a.rect.w, door: open ? undefined : a.rect.w / 2, open, name: a.name });
     }
     return out;
   }
@@ -410,9 +412,10 @@ export class Building {
 
     if (u.kind !== 'office') {
       const floorMat =
-        u.kind === 'kitchen' ? this.floors.terrazzo : u.kind === 'meeting' ? this.floors.carpetGrey : u.kind === 'games' ? this.floors.rubber : this.floors.planks;
+        u.kind === 'kitchen' || u.kind === 'warehouse' ? this.floors.terrazzo : u.kind === 'meeting' ? this.floors.carpetGrey : u.kind === 'games' || u.kind === 'factory' ? this.floors.rubber : this.floors.planks;
       k.add(floorGeo(u.w, OFFICE_D, u.kind === 'kitchen' ? 2.4 : 2.2), floorMat, u.w / 2, 0.005, zMid, { cast: false });
       this.furnishAmenity(k, u.kind, u.side, u.w, zMid);
+      if (u.name) floorLabel(k, u.name, u.w / 2, zMid + (u.side === 'north' ? 1 : -1) * (OFFICE_D / 2 - 0.7), 0, 3.6);
     }
     return this.add({ key, group: k.build() });
   }
@@ -502,6 +505,68 @@ export class Building {
         for (const x of [-0.8, 0.8]) pendant(k, x, -0.4, 2.3, '#ff5f2e');
         break;
       }
+      case 'factory': {
+        // A left-to-right line: wood processing -> assembly -> quality control -> packing.
+        const stations = ['Wood processing', 'Assembly', 'Quality control', 'Packing'];
+        const sw = (w - 1.2) / stations.length;
+        k.add(G.box(w - 1.6, 0.42, 0.7), M.charcoal(), 0, 0.21, 0.9); // conveyor
+        for (let i = 0; i < Math.ceil(w / 0.9); i++) k.add(G.box(0.05, 0.02, 0.66), M.steel(), -w / 2 + 1 + i * 0.9, 0.43, 0.9, { cast: false });
+        stations.forEach((label, i) => {
+          const sx = -w / 2 + 0.6 + sw * (i + 0.5);
+          floorLabel(k, label, sx, 1.9, yaw, Math.min(sw - 0.3, 3));
+          k.add(G.box(sw - 0.6, 0.01, 0.05), clay('#e8b923'), sx, 0.012, -2.2, { cast: false }); // safety line
+          if (i === 0) {
+            k.add(G.rbox(1.6, 0.9, 0.9, 0.04), clay('#5f7f95'), sx - 0.6, 0.45, -1.2); // panel saw
+            k.add(G.cyl(0.28, 0.28, 0.04), M.steel(), sx - 0.6, 0.93, -1.2, { rx: Math.PI / 2 });
+            k.add(G.rbox(1.0, 1.1, 0.8, 0.04), clay('#5f7f95'), sx + 0.9, 0.55, -1.6); // planer
+            for (let j = 0; j < 5; j++) k.add(G.box(2.2, 0.08, 0.16), M.wood(), sx + 0.1, 0.06 + j * 0.09, -3.0 + (j % 2) * 0.05); // timber stack
+          } else if (i === 1) {
+            for (const dx of [-0.7, 0.9]) {
+              k.add(G.box(1.3, 0.06, 0.8), M.woodDark(), sx + dx, 0.85, -1.3);
+              for (const lx of [-0.55, 0.55]) k.add(G.box(0.06, 0.85, 0.7), M.steel(), sx + dx + lx, 0.42, -1.3);
+              k.add(G.box(0.5, 0.45, 0.4), M.wood(), sx + dx, 1.1, -1.3); // carcass being built
+            }
+          } else if (i === 2) {
+            k.add(G.box(1.6, 0.06, 0.9), M.white(), sx, 0.9, -1.3);
+            for (const lx of [-0.7, 0.7]) k.add(G.box(0.06, 0.9, 0.8), M.steel(), sx + lx, 0.45, -1.3);
+            k.add(G.box(0.6, 0.5, 0.45), M.wood(), sx - 0.3, 1.18, -1.3);
+            k.add(G.box(0.04, 0.6, 0.04), M.black(), sx + 0.5, 1.2, -1.3); // inspection lamp
+            k.add(G.cyl(0.12, 0.05, 0.08), clay('#f2cc8f', { emissive: '#f2cc8f', emissiveIntensity: 0.6 }), sx + 0.5, 1.5, -1.3);
+          } else {
+            for (let j = 0; j < 6; j++) k.add(G.box(0.7, 0.55, 0.55), M.cardboard(), sx - 0.8 + (j % 3) * 0.78, 0.4 + Math.floor(j / 3) * 0.56, -1.4);
+            k.add(G.box(2.4, 0.12, 1.0), M.wood(), sx, 0.06, -1.4); // pallet
+            k.add(G.cyl(0.22, 0.22, 0.5), clay('#3d6150'), sx + 1.1, 0.25, -2.6); // stretch-wrap roll
+          }
+        });
+        break;
+      }
+      case 'warehouse': {
+        const zones = ['Raw materials', 'Finished goods', 'Shipping'];
+        const zw = (w - 1.0) / zones.length;
+        zones.forEach((label, i) => {
+          const zx = -w / 2 + 0.5 + zw * (i + 0.5);
+          floorLabel(k, label, zx, 1.9, yaw, Math.min(zw - 0.3, 3));
+          if (i < 2) {
+            // Pallet racking: two bays, three levels.
+            for (const rx of [-zw / 4, zw / 4]) {
+              for (const lx of [-0.9, 0.9]) k.add(G.box(0.08, 2.6, 0.08), clay('#2f5f8f'), zx + rx + lx, 1.3, back + 1.1);
+              for (let lv = 0; lv < 3; lv++) {
+                k.add(G.box(1.9, 0.08, 1.0), clay('#e07b2a'), zx + rx, 0.2 + lv * 0.9, back + 1.1);
+                if (i === 0) k.add(G.box(1.6, 0.35, 0.8), lv % 2 ? M.wood() : M.woodDark(), zx + rx, 0.45 + lv * 0.9, back + 1.1);
+                else for (let b = 0; b < 2; b++) k.add(G.box(0.75, 0.6, 0.8), M.cardboard(), zx + rx - 0.4 + b * 0.8, 0.55 + lv * 0.9, back + 1.1);
+              }
+            }
+          } else {
+            // Staged container load and a forklift.
+            for (let j = 0; j < 6; j++) k.add(G.box(0.75, 0.6, 0.75), M.cardboard(), zx - 1 + (j % 3) * 0.8, 0.42 + Math.floor(j / 3) * 0.62, -0.6);
+            k.add(G.box(2.6, 0.12, 0.95), M.wood(), zx, 0.06, -0.6);
+            k.add(G.rbox(1.0, 0.8, 1.4, 0.06), clay('#e8b923'), zx + 1.6, 0.6, back + 1.6);
+            k.add(G.box(0.08, 1.8, 0.08), M.charcoal(), zx + 1.2, 0.9, back + 1.1);
+            k.add(G.box(0.6, 0.05, 0.6), M.steel(), zx + 0.9, 0.15, back + 1.1);
+          }
+        });
+        break;
+      }
       case 'booths': {
         const n = Math.max(1, Math.floor((w - 0.4) / 1.6));
         for (let i = 0; i < n; i++) {
@@ -525,4 +590,27 @@ export class Building {
     if (this.cap) this.drop(this.cap);
     if (this.lobby) this.drop(this.lobby);
   }
+}
+
+/** A name painted on the floor, readable from the default camera. */
+function floorLabel(k: Kit, text: string, x: number, z: number, ry: number, width: number) {
+  const { ctx, canvas, texture } = makeCanvas(1024, 192);
+  ctx.fillStyle = 'rgba(46,74,58,0.88)';
+  ctx.beginPath();
+  ctx.roundRect(8, 24, canvas.width - 16, canvas.height - 48, 28);
+  ctx.fill();
+  ctx.fillStyle = '#f3ede4';
+  ctx.font = `600 84px ${UI_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 4, canvas.width - 80);
+  texture.needsUpdate = true;
+  const mat = new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });
+  k.add(labelGeo(width), mat, x, 0.02, z, { rx: -Math.PI / 2, rz: ry, cast: false });
+}
+const labelGeos = new Map<number, PlaneGeometry>();
+function labelGeo(width: number) {
+  const w = Math.round(width * 10) / 10;
+  if (!labelGeos.has(w)) labelGeos.set(w, new PlaneGeometry(w, w * 0.1875));
+  return labelGeos.get(w)!;
 }

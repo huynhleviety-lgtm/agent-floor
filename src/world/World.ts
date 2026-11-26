@@ -33,7 +33,9 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { Agent, Effect, WorldState } from '../../shared/protocol';
 import { Character, findAgentId, PICK_LAYER } from './Character';
 import { Courier } from './Courier';
-import { computeLayout, SeatBook, type BuildingLayout, type RoomLayout } from './layout';
+import { allTeams, computeLayout, SeatBook, toLocal, type BuildingLayout, type RoomLayout } from './layout';
+import { OFFICE_D } from './layout';
+import { visitFor } from '../../shared/company';
 import { Building } from './Building';
 import { setNightGlow } from './props';
 import { applyThemeToMaterials } from './materials';
@@ -48,6 +50,8 @@ interface Seated {
   desk: Workstation;
   team: string;
   leaving: boolean;
+  /** Hall the agent is visiting (meeting, factory, warehouse), if any. */
+  visiting: string | null;
 }
 
 export interface Anchor {
@@ -304,7 +308,7 @@ export class World {
         desk.setSeat(seat, true);
         if (instant || this.reduced) character.setSeat(seat, true);
         else character.arrive(room.entry, seat);
-        s = { character, desk, team: agent.team, leaving: false };
+        s = { character, desk, team: agent.team, leaving: false, visiting: null };
         this.agents.set(agent.id, s);
       } else {
         s.desk.setSeat(seat);
@@ -312,6 +316,15 @@ export class World {
       }
       s.character.setStatus(agent.status);
       if (agent.status === 'offline' && !s.leaving) this.depart(agent.id);
+      // Busy agents whose activity points at a hall walk there; they come back when it no longer does.
+      const busy = agent.status === 'working' || agent.status === 'thinking' || agent.status === 'waiting';
+      const want = busy && !s.leaving ? visitFor(agent.activity) : null;
+      if (want !== s.visiting) {
+        const pts = want ? this.visitPath(room, want) : null;
+        if (pts) s.character.visit(pts);
+        else s.character.comeBack();
+        s.visiting = pts ? want : null;
+      }
     }
 
     // Departures: anyone no longer in state walks out.
@@ -331,6 +344,18 @@ export class World {
     }
   }
 
+  /** Room-local route from an office door down the corridor to a free spot in a hall. */
+  private visitPath(room: RoomLayout, kind: string): [number, number][] | null {
+    const hall = this.plan?.amenities.find((a) => a.kind === kind);
+    if (!hall) return null;
+    const n = [...this.agents.values()].filter((a) => a.visiting === kind).length;
+    const inward = hall.side === 'north' ? -1 : 1;
+    const spotX = hall.rect.x + (((n % 5) - 2) * 0.9);
+    const spotZ = hall.rect.z - inward * (OFFICE_D / 2 - 1.6 - Math.floor(n / 5) * 0.9);
+    const world: [number, number][] = [room.doorWorld, [hall.rect.x, 0], [spotX, spotZ]];
+    return [[room.doorX, room.d / 2 + 0.3], ...world.map((p) => toLocal(room, p))];
+  }
+
   /** Redraw door signs and whiteboards (cheap: each room skips when nothing changed). */
   private refreshRooms() {
     if (!this.state) return;
@@ -339,8 +364,9 @@ export class World {
       if (!byTeam.has(a.team)) byTeam.set(a.team, []);
       byTeam.get(a.team)!.push(a);
     }
+    const teams = allTeams(this.state);
     for (const r of this.rooms.values()) {
-      const team = this.state.teams[r.id];
+      const team = teams[r.id];
       if (team) r.refresh(team, byTeam.get(r.id) || [], this.theme === 'dark');
     }
   }

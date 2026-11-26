@@ -2,6 +2,7 @@
 // Receives the JSON object Claude Code writes to a hook's stdin.
 // https://docs.claude.com/en/docs/claude-code/hooks
 import { describeTool, pretty, shortId, shortToolName, slugKey, teamFromCwd } from './common.mjs';
+import { departmentFor } from '../shared/company.js';
 
 const SPAWN_TOOLS = new Set(['Task', 'Agent']);
 
@@ -24,7 +25,7 @@ export function fromClaude(input, opts = {}) {
   };
   // Inside a subagent, newer Claude Code versions add agent_id / agent_type.
   const sub = input.agent_id || input.agent_type ? { key: input.agent_id, type: input.agent_type } : undefined;
-  const actor = sub ? { agent: lead, team, source, subagent: sub } : base;
+  const actor = sub ? { agent: lead, team: departmentFor(sub.type) || team, source, subagent: sub } : base;
 
   const tool = input.tool_name;
   const toolInput = input.tool_input || {};
@@ -46,7 +47,7 @@ export function fromClaude(input, opts = {}) {
             type: 'join',
             agent: `${lead}:${shortId(key, 12)}`,
             parent: lead,
-            team,
+            team: departmentFor(type) || team,
             source,
             name: pretty(type),
             role: type,
@@ -70,7 +71,7 @@ export function fromClaude(input, opts = {}) {
         const key = input.tool_use_id || slugKey(toolInput.description || toolInput.subagent_type || 'general-purpose');
         const child = `${lead}:${shortId(key, 12)}`;
         return [
-          { type: 'message', agent: child, parent: lead, team, source, to: lead, text: 'Report ready', status: 'done' },
+          { type: 'message', agent: child, parent: lead, team: departmentFor(toolInput.subagent_type) || team, source, to: lead, text: 'Report ready', status: 'done' },
           { type: 'status', agent: child, status: 'done', activity: 'Handed back results' },
           { type: 'status', ...base, status: 'thinking', activity: `Reviewing ${pretty(toolInput.subagent_type || 'helper')} report` },
         ];

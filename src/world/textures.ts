@@ -1,3 +1,4 @@
+import { COMPANY } from '../../shared/company';
 import { CanvasTexture, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
 import { UI_FONT } from './text';
 import { REC } from './quality';
@@ -219,23 +220,20 @@ export const logoMaterial = () =>
   matOnce('logo', () => {
     const t = canvas(1024, 256, (ctx) => {
       ctx.clearRect(0, 0, 1024, 256);
-      const s = 36;
-      const ox = 40;
-      const oy = 128 - s - 3;
-      ctx.fillStyle = '#ff5f2e';
-      ctx.beginPath();
-      ctx.roundRect(ox, oy, s, s, 9);
-      ctx.fill();
-      ctx.fillStyle = '#8a94a6';
-      for (const [dx, dy] of [[1, 0], [0, 1], [1, 1]]) {
+      // Tree-ring mark in VWI forest green and teak, then the company wordmark.
+      for (const [r, c] of [[46, '#2e4a3a'], [34, '#f3ede4'], [24, '#a06a3b'], [12, '#2e4a3a']] as const) {
+        ctx.fillStyle = c;
         ctx.beginPath();
-        ctx.roundRect(ox + dx * (s + 6), oy + dy * (s + 6), s, s, 9);
+        ctx.arc(90, 128, r, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.fillStyle = '#1e2430';
-      ctx.font = `700 112px ${UI_FONT}`;
+      ctx.fillStyle = '#2e4a3a';
+      ctx.font = `700 96px ${UI_FONT}`;
       ctx.textBaseline = 'middle';
-      ctx.fillText('Agent Floor', 150, 132);
+      ctx.fillText(COMPANY.title, 160, 112, 840);
+      ctx.fillStyle = '#a06a3b';
+      ctx.font = `500 34px ${UI_FONT}`;
+      ctx.fillText(COMPANY.tagline, 164, 186, 830);
     });
     return new MeshStandardMaterial({ map: t, transparent: true, roughness: 0.5 });
   });

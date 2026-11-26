@@ -1,4 +1,6 @@
 import type { Agent, Team, WorldState } from '../../shared/protocol';
+import { slug } from '../../shared/protocol';
+import { COMPANY } from '../../shared/company';
 
 // One building. Units are roughly metres.
 //
@@ -59,6 +61,8 @@ export interface RoomLayout {
   seats: Map<string, Seat>;
   /** Local path from the building entrance to just inside this office's door. */
   entry: [number, number][];
+  /** World-space point in the corridor right outside the door. */
+  doorWorld: [number, number];
 }
 
 export interface Rect {
@@ -68,10 +72,11 @@ export interface Rect {
   d: number;
 }
 
-export type AmenityKind = 'kitchen' | 'meeting' | 'lounge' | 'games' | 'booths';
+export type AmenityKind = 'kitchen' | 'meeting' | 'lounge' | 'games' | 'booths' | 'factory' | 'warehouse';
 
 export interface Amenity {
   kind: AmenityKind;
+  name?: string;
   rect: Rect;
   side: 'north' | 'south';
 }
@@ -161,11 +166,23 @@ export function toLocal(room: { x: number; z: number; yaw: number }, p: [number,
   return [dx * c - dz * s, dx * s + dz * c];
 }
 
-type Draft = Omit<RoomLayout, 'x' | 'z' | 'yaw' | 'entry'>;
+type Draft = Omit<RoomLayout, 'x' | 'z' | 'yaw' | 'entry' | 'doorWorld'>;
+
+/** Teams in the world plus the company's fixed departments (which exist even when empty). */
+export function allTeams(state: WorldState): Record<string, Team> {
+  const out: Record<string, Team> = { ...state.teams };
+  COMPANY.departments.forEach((d, i) => {
+    const id = slug(d.name);
+    const live = state.teams[id];
+    out[id] = { ...(live || { id, task: undefined, createdAt: 0 }), name: d.name, hue: d.hue, order: i - 1000 } as Team;
+  });
+  return out;
+}
 
 export function computeLayout(state: WorldState, book: SeatBook): BuildingLayout {
   book.assign(state);
-  const teams = Object.values(state.teams).sort((a, b) => a.order - b.order);
+  const teams = Object.values(allTeams(state)).sort((a, b) => a.order - b.order);
+  const deptWing = new Map(COMPANY.departments.map((d) => [slug(d.name), d.wing]));
 
   // --- size every office and place it in a wing
   const wing: Record<'north' | 'south', Draft[]> = { north: [], south: [] };
@@ -178,7 +195,7 @@ export function computeLayout(state: WorldState, book: SeatBook): BuildingLayout
     const podSlots = Math.max(4, Math.ceil(maxSlot / 4) * 4);
     const { w, cols, extra } = officeWidth(podSlots, Boolean(leadId));
     const d = OFFICE_D;
-    let side = book.wings.get(team.id);
+    let side = book.wings.get(team.id) || deptWing.get(team.id);
     if (!side) {
       side = wingLen.north <= wingLen.south ? 'north' : 'south';
       book.wings.set(team.id, side);
@@ -245,17 +262,22 @@ export function computeLayout(state: WorldState, book: SeatBook): BuildingLayout
   }
 
   // --- amenities close each wing, then pad the shorter wing so the building is a box
-  const amenities: { kind: AmenityKind; w: number; side: 'north' | 'south' }[] = [
-    { kind: 'meeting', w: MEETING_W, side: 'north' },
-    { kind: 'kitchen', w: KITCHEN_W, side: 'north' },
-    { kind: 'lounge', w: LOUNGE_W, side: 'south' },
-  ];
-  const lenN = wingLen.north + MEETING_W + KITCHEN_W;
-  const lenS = wingLen.south + LOUNGE_W;
+  const amenities: { kind: AmenityKind; name?: string; w: number; side: 'north' | 'south' }[] = COMPANY.amenities.length
+    ? COMPANY.amenities.map((a) => ({ kind: a.kind as AmenityKind, name: a.name, w: a.w, side: a.wing }))
+    : [
+        { kind: 'meeting', w: MEETING_W, side: 'north' },
+        { kind: 'kitchen', w: KITCHEN_W, side: 'north' },
+        { kind: 'lounge', w: LOUNGE_W, side: 'south' },
+      ];
+  const sum = (side: 'north' | 'south') => amenities.filter((a) => a.side === side).reduce((n, a) => n + a.w, 0);
+  const lenN = wingLen.north + sum('north');
+  const lenS = wingLen.south + sum('south');
   const wingLength = Math.max(lenN, lenS);
   const pad = (gap: number): AmenityKind => (gap > 5.5 ? 'games' : 'booths');
-  if (lenS < lenN - 0.01) amenities.splice(2, 0, { kind: pad(lenN - lenS), w: lenN - lenS, side: 'south' });
-  if (lenN < lenS - 0.01) amenities.splice(0, 0, { kind: pad(lenS - lenN), w: lenS - lenN, side: 'north' });
+  // Padding sits right after the rooms so the named halls keep the far ends.
+  const padAt = (side: 'north' | 'south') => amenities.findIndex((a) => a.side === side);
+  if (lenS < lenN - 0.01) amenities.splice(Math.max(0, padAt('south')), 0, { kind: pad(lenN - lenS), w: lenN - lenS, side: 'south' });
+  if (lenN < lenS - 0.01) amenities.splice(Math.max(0, padAt('north')), 0, { kind: pad(lenS - lenN), w: lenS - lenN, side: 'north' });
 
   const length = LOBBY_W + wingLength;
   const depth = CORRIDOR + OFFICE_D * 2;
@@ -279,11 +301,11 @@ export function computeLayout(state: WorldState, book: SeatBook): BuildingLayout
       const entryWorld: [number, number][] = [entrance, [x0 + 1.5, 0], corridorStart, [doorWorldX, 0]];
       const entry = entryWorld.map((p) => toLocal(pos, p));
       entry.push([dft.doorX, dft.d / 2 + 0.3]);
-      rooms.set(dft.team.id, { ...dft, x: cx, z: wingZ[side], yaw, entry });
+      rooms.set(dft.team.id, { ...dft, x: cx, z: wingZ[side], yaw, entry, doorWorld: [doorWorldX, 0] });
       x += dft.w;
     }
     for (const a of amenities.filter((a) => a.side === side)) {
-      placedAmenities.push({ kind: a.kind, side, rect: { x: x + a.w / 2, z: wingZ[side], w: a.w, d: OFFICE_D } });
+      placedAmenities.push({ kind: a.kind, name: a.name, side, rect: { x: x + a.w / 2, z: wingZ[side], w: a.w, d: OFFICE_D } });
       x += a.w;
     }
   }

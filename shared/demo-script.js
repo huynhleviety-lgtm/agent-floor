@@ -1,96 +1,62 @@
-// A believable, endless stream of agent activity. Used by `agent-floor demo`
-// and by the web app when no server is reachable (for example the hosted demo).
+// A believable, endless stream of activity at VietWood International (VWI). Used by
+// `agent-floor demo` and by the web app when no server is reachable (for example the hosted demo).
+// Activities mentioning the boardroom, factory or warehouse send agents walking there (shared/company.js).
 
+const dept = (agent, name, role, team) => ({ agent, name, role, team, source: 'claude-code', parent: 'orchestrator' });
 const TEAMS = [
   {
-    team: 'Checkout redesign',
-    task: 'Ship one-page checkout',
+    team: 'Command Center',
+    task: 'R-0001: export contract for Nordhaus Living',
     members: [
-      { agent: 'atlas', name: 'Atlas', role: 'Lead', source: 'claude-code' },
-      { agent: 'pixel', name: 'Pixel', role: 'Frontend', source: 'claude-code', parent: 'atlas' },
-      { agent: 'ledger', name: 'Ledger', role: 'Backend', source: 'claude-code', parent: 'atlas' },
-      { agent: 'probe', name: 'Probe', role: 'Tests', source: 'claude-code', parent: 'atlas' },
+      { agent: 'orchestrator', name: 'Orchestrator', role: 'Lead', source: 'claude-code' },
+      dept('it', 'IT & Governance', 'IT', 'Command Center'),
     ],
   },
-  {
-    team: 'Auth service',
-    task: 'Rotate refresh tokens',
-    members: [
-      { agent: 'warden', name: 'Warden', role: 'Lead', source: 'codex' },
-      { agent: 'cipher', name: 'Cipher', role: 'Security', source: 'codex', parent: 'warden' },
-      { agent: 'relay', name: 'Relay', role: 'API', source: 'codex', parent: 'warden' },
-    ],
-  },
-  {
-    team: 'Docs site',
-    task: 'Migrate guides to MDX',
-    members: [
-      { agent: 'quill', name: 'Quill', role: 'Lead', source: 'cursor' },
-      { agent: 'scout', name: 'Scout', role: 'Research', source: 'cursor', parent: 'quill' },
-    ],
-  },
+  { team: 'CEO Office', task: 'Weekly executive briefing', members: [dept('ceo', 'CEO Copilot', 'CEO', 'CEO Office')] },
+  { team: 'Sales', task: 'Contract VWI-SC-2026-0001', members: [dept('sales', 'Sales Agent', 'Sales', 'Sales')] },
+  { team: 'Finance', task: 'Credit limit for C019', members: [dept('finance', 'Finance Agent', 'Finance', 'Finance')] },
+  { team: 'Procurement', task: 'White-oak PO to S003', members: [dept('procurement', 'Procurement Agent', 'Procurement', 'Procurement')] },
+  { team: 'Human Resources', task: 'November HR report', members: [dept('hr', 'HR Agent', 'HR', 'Human Resources')] },
+  { team: 'Design & Engineering', task: 'Highland EU product review', members: [dept('design', 'Design & Eng. Agent', 'Design', 'Design & Engineering')] },
+  { team: 'Production Management', task: 'Line A slot for March 2027', members: [dept('production', 'Production Agent', 'Production', 'Production Management')] },
+  { team: 'Quality Control', task: 'EU test plan and AQL', members: [dept('quality', 'Quality Agent', 'Quality', 'Quality Control')] },
+  { team: 'Export & Logistics', task: 'Documents for SH260182', members: [dept('export', 'Export Agent', 'Export', 'Export & Logistics')] },
+  { team: 'Warehouse Office', task: 'Oak stock reconciliation', members: [dept('warehouse', 'Warehouse Agent', 'Warehouse', 'Warehouse Office')] },
 ];
 
 const WORK = {
-  Lead: [
-    ['TodoWrite', 'Updating the plan'],
-    ['Read', 'Reading ARCHITECTURE.md'],
-    ['Grep', 'Searching for "TODO(checkout)"'],
-    ['Bash', 'Running git diff --stat'],
-  ],
-  Frontend: [
-    ['Edit', 'Editing CheckoutForm.tsx'],
-    ['Edit', 'Editing PaymentSheet.tsx'],
-    ['Write', 'Writing AddressFields.tsx'],
-    ['Bash', 'Running pnpm lint'],
-    ['Read', 'Reading tokens.css'],
-  ],
-  Backend: [
-    ['Edit', 'Editing orders/service.py'],
-    ['Write', 'Writing migrations/0042_cart.sql'],
-    ['Bash', 'Running pytest orders'],
-    ['Grep', 'Searching for "def create_order"'],
-  ],
-  Tests: [
-    ['Write', 'Writing checkout.spec.ts'],
-    ['Bash', 'Running playwright test'],
-    ['Bash', 'Running vitest --run'],
-    ['Read', 'Reading coverage report'],
-  ],
-  Security: [
-    ['Grep', 'Searching for "jwt.decode"'],
-    ['Read', 'Reading token_store.go'],
-    ['Bash', 'Running gosec ./...'],
-  ],
-  API: [
-    ['Edit', 'Editing handlers/refresh.go'],
-    ['Bash', 'Running go test ./auth/...'],
-    ['Write', 'Writing openapi/refresh.yaml'],
-  ],
-  Research: [
-    ['WebFetch', 'Reading mdxjs.com'],
-    ['WebSearch', 'Searching the web for "mdx 3 migration"'],
-    ['Read', 'Reading docs/guides/index.md'],
-  ],
-  Explorer: [
-    ['Glob', 'Finding **/*.test.ts'],
-    ['Grep', 'Searching for "useCart"'],
-    ['Read', 'Reading cart/store.ts'],
-  ],
+  Lead: [['TodoWrite', 'Routing WF-01 to five departments'], ['Read', 'Reading workflows/WF-01'], ['Write', 'Writing the R-0001 summary'], ['Agent', 'Briefing the departments in the boardroom']],
+  IT: [['Bash', 'Running the data-quality audit'], ['Read', 'Reading the agent permissions matrix']],
+  CEO: [['Read', 'Reading the decision memo'], ['Write', 'Chairing the weekly meeting in the boardroom'], ['Read', 'Reviewing KPIs vs the 2026 plan']],
+  Sales: [['Write', 'Drafting contract VWI-SC-2026-0001'], ['Bash', 'Checking margin against the 18% rule'], ['Read', 'Customer meeting prep in the boardroom'], ['WebSearch', 'Checking EUDR application dates']],
+  Finance: [['Bash', 'Querying AR aging over 30 days'], ['Write', 'Drafting the credit proposal for C019'], ['Read', 'Reading the FX rate for USD/VND']],
+  Procurement: [['Bash', 'Exploding the Highland BOM'], ['Write', 'Drafting the white-oak PO'], ['Read', 'Checking oak stock in the warehouse']],
+  HR: [['Bash', 'Checking overtime against the 40 h cap'], ['Write', 'Writing the HR monthly report'], ['Read', 'Reviewing headcount on the factory floor']],
+  Design: [['Read', 'Reviewing BOM VW-HI014'], ['Write', 'Drafting the anti-tip ECN'], ['Read', 'Checking the dresser prototype at assembly']],
+  Production: [['Bash', 'Loading Line A for March'], ['Read', 'Walking the factory line to check WO260412'], ['Write', 'Rescheduling around machine MC14']],
+  Quality: [['Write', 'Writing the EU test plan'], ['Read', 'FQC inspection on the assembly line'], ['Bash', 'Pareto of finish defects']],
+  Export: [['Write', 'Drafting the shipping advice'], ['Read', 'Checking the EUR.1 requirements'], ['Read', 'Container loading plan in the warehouse']],
+  Warehouse: [['Bash', 'Stock count of M004 white oak in the warehouse'], ['Write', 'Updating the stock snapshot'], ['Read', 'Planning pallet space for finished goods']],
+  Explorer: [['Grep', 'Searching sales orders for C013'], ['Read', 'Reading the customer master']],
 };
 
 const CHAT = {
-  Lead: ['Pixel, take the address step', 'Ledger, the order API needs idempotency keys', 'Probe, cover the declined-card path', 'Good. Merge when green.', 'Can you split that PR?'],
-  Frontend: ['Form is wired, need the price endpoint', 'Pushed a draft, take a look', 'Which error copy do we use?'],
-  Backend: ['Endpoint is live on /v2/orders', 'Migration is reversible', 'Price includes tax now'],
-  Tests: ['3 tests failing on Safari', 'All green on CI', 'Found a race in submit'],
-  Security: ['Refresh tokens must be single-use', 'Rotation looks safe', 'Please hash the token at rest'],
-  API: ['Updated the contract', 'Need the new token format', 'Shipping behind a flag'],
-  Research: ['Found the official migration guide', 'Two plugins break on MDX 3', 'Summary is in notes.md'],
-  Explorer: ['Found 14 call sites', 'Report ready'],
+  Lead: ['Sales, draft the contract once Finance signs off', 'Production, can we make a March ETD?', 'Quality, what tests does Germany need?', 'Good. Consolidating for the CEO.'],
+  IT: ['Data check done, two delay_days rows look wrong', 'All agent writes stayed in workspace/'],
+  CEO: ['Go with conditions. Oak PO only after the deposit.', 'What is our exposure to C013?', 'Keep the 18% margin.'],
+  Sales: ['Draft v1 is in outputs/SAL', 'Buyer wants FCA instead of FOB', 'Margin is 28% at list'],
+  Finance: ['Credit limit USD 130k proposed', 'Deposit must land before the oak PO', 'C013 is over its limit'],
+  Procurement: ['S003 is the only oak source', 'Oak PO needs GD approval', 'Lead time is 45 days'],
+  HR: ['Tết shutdown is 6 Feb', 'Workshop A is near the OT cap', 'Hiring 15 workers for Q1'],
+  Design: ['Dresser needs an anti-tip kit for the EU', 'US Queen vs EU 160x200?'],
+  Production: ['Line A has room in March', 'MC14 needs repair over Tết'],
+  Quality: ['EN 14749 test needed for the dresser', 'Highland rework rate is 20%'],
+  Export: ['EUR.1 per shipment for Germany', 'Booking needs 14 days'],
+  Warehouse: ['Oak stock looks overstated', 'Shipping lane 3 is free Friday'],
+  Explorer: ['Found 14 open orders', 'Report ready'],
 };
 
-const THINK = ['Planning the next step', 'Reading the failing test', 'Comparing two approaches', 'Checking edge cases', 'Weighing the trade-offs'];
+const THINK = ['Checking the Delegation of Authority', 'Comparing two delivery dates', 'Reading the market rules for Germany', 'Weighing cost against the deadline', 'Planning the next step'];
 
 function pick(list, rand) {
   return list[Math.floor(rand() * list.length)];
@@ -106,8 +72,8 @@ function mulberry32(seed) {
   };
 }
 
-const EXTRA_TEAMS = ['Payments', 'Search', 'Mobile app', 'Infra', 'Billing', 'Analytics', 'Onboarding', 'Notifications', 'Design system', 'Data pipeline'];
-const EXTRA_ROLES = ['Frontend', 'Backend', 'Tests', 'Security', 'API', 'Research'];
+const EXTRA_TEAMS = ['Sales', 'Finance', 'Procurement', 'Human Resources', 'Quality Control', 'Export & Logistics'];
+const EXTRA_ROLES = ['Sales', 'Finance', 'Procurement', 'HR', 'Quality', 'Export'];
 const EXTRA_NAMES = ['Orbit', 'Quartz', 'Ember', 'Nimbus', 'Sable', 'Juniper', 'Flint', 'Mosaic', 'Harbor', 'Vesper', 'Cobalt', 'Lumen', 'Tundra', 'Kestrel', 'Onyx', 'Fable', 'Rune', 'Sorrel'];
 
 /**
@@ -158,7 +124,7 @@ export function createScript(seed = Date.now(), opts = {}) {
     if (!helper && tick % 23 === 0) {
       const lead = all.find((x) => x.role === 'Lead' && x.team === a.team) || all[0];
       helper = { agent: `${lead.agent}-explorer-${tick}`, name: 'Explorer', role: 'Explorer', source: lead.source, team: lead.team, parent: lead.agent, left: 6 };
-      return { wait: 900, events: [{ type: 'join', ...helper, status: 'thinking', activity: 'Mapping the codebase', text: 'Find every cart call site' }] };
+      return { wait: 900, events: [{ type: 'join', ...helper, status: 'thinking', activity: 'Looking up customer history', text: 'Find every open order for C013' }] };
     }
     if (helper && rand() < 0.35) {
       helper.left--;
@@ -192,11 +158,11 @@ export function createScript(seed = Date.now(), opts = {}) {
     if (r < 0.88) {
       return { wait: 700, events: [{ type: 'status', agent: a.agent, status: 'thinking', activity: pick(THINK, rand) }] };
     }
-    if (r < 0.93 && a.role === 'Lead') {
-      return { wait: 1600, events: [{ type: 'status', agent: a.agent, status: 'waiting', activity: 'Needs your approval to push' }] };
+    if (r < 0.93) {
+      return { wait: 1600, events: [{ type: 'status', agent: a.agent, status: 'waiting', activity: 'Waiting for approval under the DoA' }] };
     }
     if (r < 0.96) {
-      return { wait: 900, events: [{ type: 'status', agent: a.agent, status: 'error', activity: 'Tests failed: 2 of 48' }] };
+      return { wait: 900, events: [{ type: 'status', agent: a.agent, status: 'done', activity: 'Task done, output saved' }] };
     }
     return { wait: 900, events: [{ type: 'status', agent: a.agent, status: 'idle', activity: 'Waiting on a teammate' }] };
   }
