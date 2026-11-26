@@ -78,7 +78,7 @@ export class TeamRoom {
   }
 
   layout(room: RoomLayout) {
-    this.root.position.set(room.x, 0, room.z);
+    this.root.position.set(room.x, room.y, room.z);
     this.root.rotation.y = room.yaw;
     const shape = `${room.w.toFixed(2)}|${room.podLeft.toFixed(2)}|${room.podRight.toFixed(2)}|${room.hasLead}|${room.side}|${room.doorX.toFixed(2)}`;
     if (shape === this.shapeKey) return;

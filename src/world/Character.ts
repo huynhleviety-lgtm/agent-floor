@@ -1,3 +1,4 @@
+import type { P } from './layout';
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Object3D, RingGeometry, Sprite, SpriteMaterial, TorusGeometry, Vector3, type Material } from 'three';
 import { Kit } from './kit';
 import type { Agent, Status } from '../../shared/protocol';
@@ -72,6 +73,9 @@ export const PICK_LAYER = 1;
  * One agent. A small clay figure that walks in from the door, sits at its desk,
  * types, thinks, waves when it needs you, celebrates when done, and walks out.
  */
+/** Path point to a vector; y defaults to the floor the character stands on. */
+const toV3 = (p: P) => new Vector3(p[0], p[2] ?? 0, p[1]);
+
 export class Character {
   readonly root = new Group();
   readonly id: string;
@@ -112,7 +116,7 @@ export class Character {
   private phase: number;
   private onGone?: () => void;
   /** Room-local path out to the place being visited (meeting, factory...), while away from the desk. */
-  private away: [number, number][] | null = null;
+  private away: P[] | null = null;
 
   constructor(agent: Agent) {
     this.id = agent.id;
@@ -252,15 +256,15 @@ export class Character {
   }
 
   /** Spawn at the building entrance and walk the whole way to the seat. */
-  arrive(entry: [number, number][], seat: Seat) {
+  arrive(entry: P[], seat: Seat) {
     this.seat = seat;
     const [start, ...rest] = entry;
-    this.root.position.set(start[0], 0, start[1]);
+    this.root.position.set(start[0], start[2] ?? 0, start[1]);
     this.mode = 'walking';
     this.sitAmount = 0;
     this.fade.value = 0;
     this.fade.target = 1;
-    this.path = [...rest, ...seat.path].map(([x, z]) => new Vector3(x, 0, z));
+    this.path = [...rest, ...seat.path].map(toV3);
     this.speed = this.paceFor(this.path);
   }
 
@@ -276,12 +280,12 @@ export class Character {
   }
 
   /** Get up and walk to another place in the building, then stand there. */
-  visit(points: [number, number][]) {
+  visit(points: P[]) {
     if (this.mode === 'leaving' || this.mode === 'gone') return;
     const back = this.away ? [...this.away].reverse().slice(1) : this.seat ? [...this.seat.path].reverse().slice(1) : [];
     this.away = points;
     this.mode = 'walking';
-    this.path = [...back, ...points].map(([x, z]) => new Vector3(x, 0, z));
+    this.path = [...back, ...points].map(toV3);
     this.speed = this.paceFor(this.path);
   }
 
@@ -291,18 +295,18 @@ export class Character {
     const back = [...this.away].reverse().slice(1);
     this.away = null;
     this.mode = 'walking';
-    this.path = [...back, ...(this.seat?.path ?? [])].map(([x, z]) => new Vector3(x, 0, z));
+    this.path = [...back, ...(this.seat?.path ?? [])].map(toV3);
     this.speed = this.paceFor(this.path);
   }
 
   /** Stand up and walk out along `exit` (office door, corridor, front door). */
-  leave(exit: [number, number][], onGone: () => void) {
+  leave(exit: P[], onGone: () => void) {
     if (this.mode === 'leaving' || this.mode === 'gone') return;
     this.mode = 'leaving';
     this.onGone = onGone;
     const from = this.away || this.seat?.path;
     const back = from ? [...from].reverse().slice(1) : [];
-    this.path = [...back, ...exit].map(([x, z]) => new Vector3(x, 0, z));
+    this.path = [...back, ...exit].map(toV3);
     this.speed = this.paceFor(this.path);
   }
 
@@ -357,15 +361,18 @@ export class Character {
         const pos = this.root.position;
         const dx = target.x - pos.x;
         const dz = target.z - pos.z;
-        const dist = Math.hypot(dx, dz);
+        const dy = target.y - pos.y;
+        const dist = Math.hypot(dx, dz, dy);
         const step = this.speed * dt;
         if (dist <= step || dist < 0.01) {
           pos.x = target.x;
           pos.z = target.z;
+          pos.y = target.y;
           this.path.shift();
         } else {
           pos.x += (dx / dist) * step;
           pos.z += (dz / dist) * step;
+          pos.y += (dy / dist) * step;
           moving = true;
           // Face the direction of travel. Forward is -Z.
           this.root.rotation.y = dampAngle(this.root.rotation.y, Math.atan2(-dx, -dz), 12, dt);

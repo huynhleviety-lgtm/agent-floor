@@ -4,10 +4,11 @@ This fork turns Agent Floor into the virtual headquarters of **VietWood Internat
 
 What is different from upstream:
 
-- **Fixed departments.** CEO Office, Command Center, Sales, Finance, Procurement and Human Resources on the north wing; Design & Engineering, Production Management, Quality Control, Export & Logistics and the Warehouse Office on the south wing. They stay even when nobody is in them. Each has its own colour and a wall feature (video wall, revenue chart, wood sample board, drawings, certificates, shipping map...).
-- **Shared halls.** Boardroom and Employee Lounge close the north wing; the **Factory Floor** (wood processing → assembly → quality control → packing) and the **Warehouse** (raw materials, finished goods, shipping, with racking and a forklift) close the south wing.
+- **A four-storey building with stairs.** Floor 1 Warehouse & Logistics (street entrance and lobby, Warehouse Office, Employee Lounge, Warehouse hall with raw materials, finished goods and shipping), Floor 2 Factory (Production Management, Factory Floor: wood processing → assembly → quality control → packing), Floor 3 Offices (Sales, Finance, Procurement, Human Resources, Design & Engineering, Export & Logistics, Quality Control), Floor 4 Executive (CEO Office, Command Center, Boardroom). A switchback staircase in the lobby core links the floors; each upper floor has a landing with the stair opening, railings and a floor sign.
+- **Floor picker** on the left: *All* shows the whole building; a floor number hides the floors above it so you can look in (PageUp / PageDown step through floors).
+- **Fixed departments.** They stay even when nobody is in them. Each has its own colour and a wall feature (video wall, revenue chart, wood sample board, drawings, certificates, shipping map...).
 - **Agents work in their department.** Claude Code subagents named after VWI agents (`finance-agent`, `hr-agent`, ...) sit in their department's office; the session that runs them (the orchestrator) sits in the Command Center (`AGENT_FLOOR_TEAM`, set by the Operations Room).
-- **Agents walk to where the work is.** While an agent's current activity mentions a meeting or the boardroom, the factory line or an inspection, or the warehouse or a stock count, it walks down the corridor to that hall and stands there; it walks back to its desk when the activity changes or the task ends. Waiting for approval (wave, amber badge) and done (hop, green check) work everywhere.
+- **Agents walk to where the work is.** Everyone enters at street level and takes the stairs to their floor. While an agent's current activity mentions a meeting or the boardroom, the factory line or an inspection, or the warehouse or a stock count, it walks to that hall, taking the stairs if it is on another floor, and stands there; it walks back to its desk when the activity changes or the task ends. Waiting for approval (wave, amber badge) and done (hop, green check) work everywhere.
 - **The Operations Room is docked on the right**: the company console with its Operations, Workflows and Knowledge Center tabs. Drag its left edge to resize, close it with ✕, reopen it from the button at the bottom right, or pop it out. Use `?console=http://host:port/` if it runs elsewhere.
 - **VWI demo.** With no agents connected, the demo shows VWI's departments working a contract.
 
@@ -22,7 +23,7 @@ npm run dev          # floor server + web app on http://localhost:5173
 agent-floor setup claude --project   # prints the hooks for company-manager/.claude/settings.json
 ```
 
-To model another company, edit `shared/company.js`: departments, halls, which agent sits where, and the activity words that send agents to each hall. An empty `departments` list gives the original Agent Floor behaviour.
+To model another company, edit `shared/company.js`: floors, departments, halls, which agent sits where, and the activity words that send agents to each hall. An empty `departments` list gives the original Agent Floor behaviour.
 
 ---
 

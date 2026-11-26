@@ -43,7 +43,8 @@ import {
   waterCooler,
 } from './props';
 import { grass, logoMaterial, paving, planks, terrazzo } from './textures';
-import { CORRIDOR, LOBBY_WIDTH, OFFICE_D, SEGMENT, WALL_H, type AmenityKind, type BuildingLayout } from './layout';
+import { CORRIDOR, FLOOR_H, LOBBY_WIDTH, OFFICE_D, SEGMENT, STAIR, stairHole, WALL_H, type AmenityKind, type BuildingLayout, type Rect } from './layout';
+import { COMPANY } from '../../shared/company';
 
 const T = 0.16; // wall thickness
 const LOW = 0.55; // cut-away walls on the camera side
@@ -84,6 +85,11 @@ interface Section {
  */
 export class Building {
   readonly root = new Group();
+  /** Storey index (0 = ground, which alone has the street, lawn and lobby) and how many there are. */
+  constructor(private floor = 0, private count = 1) {}
+  private get ground() {
+    return this.floor === 0;
+  }
   private layout: BuildingLayout | null = null;
   private segments = new Map<number, Section>();
   private cap: Section | null = null;
@@ -113,7 +119,7 @@ export class Building {
     let built = 0;
 
     if (!this.lobby) {
-      this.lobby = this.buildLobby();
+      this.lobby = this.ground ? this.buildLobby() : this.buildLanding();
       built++;
     }
 
@@ -197,8 +203,9 @@ export class Building {
   lightSpots(): Vector3[] {
     const L = this.layout;
     if (!L) return [];
-    const spots = [new Vector3(L.lobby.x, 2.9, 0)];
-    for (const a of L.amenities) if (a.kind !== 'booths') spots.push(new Vector3(a.rect.x, 2.9, a.rect.z));
+    const y = this.root.position.y;
+    const spots = [new Vector3(L.lobby.x, y + 2.9, 0)];
+    for (const a of L.amenities) if (a.kind !== 'booths') spots.push(new Vector3(a.rect.x, y + 2.9, a.rect.z));
     return spots;
   }
 
@@ -240,11 +247,17 @@ export class Building {
     const wingStart = L.x0 + LOBBY_WIDTH;
 
     if (w > 0.01) {
-      k.add(floorGeo(w, YARD, 2.2), this.floors.grass, cx, -0.2, Z0 - 3 - YARD / 2, { cast: false });
-      k.add(floorGeo(w, YARD, 2.2), this.floors.grass, cx, -0.2, Z1 + 3 + YARD / 2, { cast: false });
-      k.add(floorGeo(w, 3, 1.1), this.floors.paving, cx, -0.17, Z0 - 1.5, { cast: false });
-      k.add(floorGeo(w, 3, 1.1), this.floors.paving, cx, -0.17, Z1 + 1.5, { cast: false });
-      k.add(texturedBox(w, 0.35, DEPTH + 0.5, 3.3), this.floors.slab, cx, -0.175, 0);
+      if (this.ground) {
+        k.add(floorGeo(w, YARD, 2.2), this.floors.grass, cx, -0.2, Z0 - 3 - YARD / 2, { cast: false });
+        k.add(floorGeo(w, YARD, 2.2), this.floors.grass, cx, -0.2, Z1 + 3 + YARD / 2, { cast: false });
+        k.add(floorGeo(w, 3, 1.1), this.floors.paving, cx, -0.17, Z0 - 1.5, { cast: false });
+        k.add(floorGeo(w, 3, 1.1), this.floors.paving, cx, -0.17, Z1 + 1.5, { cast: false });
+        k.add(texturedBox(w, 0.35, DEPTH + 0.5, 3.3), this.floors.slab, cx, -0.175, 0);
+      } else {
+        // Upper slab; the landing builds its own over the lobby (it has the stair opening).
+        const sa = Math.max(a, wingStart);
+        if (b > sa) k.add(texturedBox(b - sa, 0.35, DEPTH + 0.5, 3.3), this.floors.slab, (sa + b) / 2, -0.175, 0);
+      }
 
       // Corridor floor and lights (east of the lobby only).
       const ca = Math.max(a, wingStart);
@@ -261,26 +274,28 @@ export class Building {
       this.windowRun(tk, a, b);
 
       // Garden on a fixed grid so neighbouring segments line up.
-      for (let x = Math.ceil((a - L.x0 - 1.6) / 6.6) * 6.6 + L.x0 + 1.6; x < b; x += 6.6) {
+      if (this.ground) for (let x = Math.ceil((a - L.x0 - 1.6) / 6.6) * 6.6 + L.x0 + 1.6; x < b; x += 6.6) {
         tree(k, x + (rand() - 0.5), Z0 - 5 - rand(), 0.85 + rand() * 0.5);
         tree(k, x + 2.2 + (rand() - 0.5), Z1 + 6 + rand(), 0.85 + rand() * 0.5);
       }
-      for (let x = Math.ceil((a - L.x0 - 1.1) / 2.2) * 2.2 + L.x0 + 1.1; x < b; x += 2.2) {
+      if (this.ground) for (let x = Math.ceil((a - L.x0 - 1.1) / 2.2) * 2.2 + L.x0 + 1.1; x < b; x += 2.2) {
         bush(k, x, Z0 - 1.4, 0.7 + rand() * 0.4);
         if (rand() > 0.4) bush(k, x + 0.6, Z1 + 1.5, 0.6 + rand() * 0.4);
       }
-      if (!isCap) lampPost(k, cx, Z1 + 3);
+      if (!isCap && this.ground) lampPost(k, cx, Z1 + 3);
     }
 
     if (isCap) {
       // East end: low wall, paving, trees, a bench.
       k.add(G.box(T, LOW, DEPTH + T), M.wall(), b + T / 2, LOW / 2, 0);
       k.add(G.box(T + 0.06, 0.05, DEPTH + T), M.woodDark(), b + T / 2, LOW + 0.025, 0, { cast: false });
-      k.add(floorGeo(3, DEPTH + 6, 1.1), this.floors.paving, b + 1.5, -0.17, 0, { cast: false });
-      k.add(floorGeo(YARD, DEPTH + 6 + YARD * 2, 2.2), this.floors.grass, b + 3 + YARD / 2, -0.2, 0, { cast: false });
       k.add(texturedBox(0.25, 0.35, DEPTH + 0.5, 3.3), this.floors.slab, b + 0.125, -0.175, 0);
-      for (let z = Z0 + 2; z <= Z1 - 2; z += 6) tree(k, b + 5.5 + rand(), z + rand(), 0.9 + rand() * 0.4);
-      bench(k, b + 2.6, 0, -Math.PI / 2);
+      if (this.ground) {
+        k.add(floorGeo(3, DEPTH + 6, 1.1), this.floors.paving, b + 1.5, -0.17, 0, { cast: false });
+        k.add(floorGeo(YARD, DEPTH + 6 + YARD * 2, 2.2), this.floors.grass, b + 3 + YARD / 2, -0.2, 0, { cast: false });
+        for (let z = Z0 + 2; z <= Z1 - 2; z += 6) tree(k, b + 5.5 + rand(), z + rand(), 0.9 + rand() * 0.4);
+        bench(k, b + 2.6, 0, -Math.PI / 2);
+      }
     }
 
     return this.add({ key, group: k.build(), tall: tk.build() });
@@ -364,24 +379,105 @@ export class Building {
     receptionDesk(k, lx + 0.6, Z0 + 3.6, 0, 3.2);
     plantTall(k, lx - 3.4, Z0 + 0.8, 3);
     plantTall(k, lx + 4.3, Z0 + 0.8, 0);
-    k.add(G.rbox(4.6, 0.02, 3.2, 0.02), M.charcoal(), lx + 0.4, 0.012, Z1 - 3.6, { cast: false });
-    sofa(k, lx + 0.4, Z1 - 2.3, Math.PI, 2.6, '#4a6fa5');
-    armchair(k, lx - 2.0, Z1 - 3.8, Math.PI / 2, '#c8734f');
-    armchair(k, lx + 2.8, Z1 - 3.8, -Math.PI / 2, '#d6a84f');
-    coffeeTable(k, lx + 0.4, Z1 - 3.8, 0, 1.4, 0.7);
-    plantTall(k, x0 + 0.9, Z1 - 0.9, 3);
-    plantTall(k, lx + 4.4, Z1 - 0.9, 2);
-    floorLamp(k, lx - 2.1, Z1 - 2.2);
+    if (this.count > 1) {
+      // The south side of the lobby holds the stair core.
+      this.stairFlight(k);
+    } else {
+      k.add(G.rbox(4.6, 0.02, 3.2, 0.02), M.charcoal(), lx + 0.4, 0.012, Z1 - 3.6, { cast: false });
+      sofa(k, lx + 0.4, Z1 - 2.3, Math.PI, 2.6, '#4a6fa5');
+      armchair(k, lx - 2.0, Z1 - 3.8, Math.PI / 2, '#c8734f');
+      armchair(k, lx + 2.8, Z1 - 3.8, -Math.PI / 2, '#d6a84f');
+      coffeeTable(k, lx + 0.4, Z1 - 3.8, 0, 1.4, 0.7);
+      plantTall(k, x0 + 0.9, Z1 - 0.9, 3);
+      plantTall(k, lx + 4.4, Z1 - 0.9, 2);
+      floorLamp(k, lx - 2.1, Z1 - 2.2);
+    }
     bookshelf(k, lx + 4.6, Z1 - 4.2, -Math.PI / 2, 1.6, 1.4);
     k.add(G.rbox(1.4, 0.02, 2.4, 0.02), M.charcoal(), x0 + 0.9, 0.012, 0, { cast: false });
     waterCooler(k, x0 + 0.5, -2.6, Math.PI / 2);
     kanban(k, x0 + 0.04, 1.6, 3.2, Math.PI / 2, 1.6);
     for (const x of [lx - 2.5, lx + 0.6, lx + 3.4]) pendant(k, x, Z0 + 3.6, 2.4, '#ff5f2e');
-    hangingPlant(k, lx - 3.4, Z1 - 2.4, 2.0);
+    if (this.count === 1) hangingPlant(k, lx - 3.4, Z1 - 2.4, 2.0);
     hangingPlant(k, lx + 4.3, -4.2, 2.1);
     for (const z of [-CORRIDOR / 2, CORRIDOR / 2]) k.add(G.rbox(0.4, WALL_H, 0.4, 0.04), M.offWhite(), x0 + LOBBY_WIDTH, WALL_H / 2, z);
 
     return this.add({ key: 'lobby', group: k.build(), tall: wk.build() });
+  }
+
+  /** The flight from this floor up to the next one (local y 0 to FLOOR_H), with handrails. */
+  private stairFlight(k: Kit) {
+    if (this.floor >= this.count - 1) return;
+    const lane = this.floor % 2;
+    const z = STAIR.lanes[lane];
+    const run = STAIR.xb - STAIR.xa;
+    const n = 21;
+    const rise = FLOOR_H / n;
+    const tread = run / n;
+    const east = lane === 0;
+    for (let i = 0; i < n; i++) {
+      const x = east ? STAIR.xa + tread * (i + 0.5) : STAIR.xb - tread * (i + 0.5);
+      k.add(G.box(tread + 0.02, 0.06, STAIR.width), M.wood(), x, rise * (i + 1) - 0.03, z);
+      k.add(G.box(0.05, rise * (i + 1), 0.05), M.charcoal(), x, (rise * (i + 1)) / 2, z - STAIR.width / 2 + 0.04, { cast: false });
+    }
+    // Stringers and handrails follow the slope.
+    const len = Math.hypot(run, FLOOR_H);
+    const tilt = Math.atan2(FLOOR_H, run) * (east ? 1 : -1);
+    for (const dz of [-STAIR.width / 2, STAIR.width / 2]) {
+      k.add(G.box(len, 0.22, 0.06), M.charcoal(), (STAIR.xa + STAIR.xb) / 2, FLOOR_H / 2 - 0.1, z + dz, { rz: tilt });
+      k.add(G.box(len, 0.05, 0.05), M.steel(), (STAIR.xa + STAIR.xb) / 2, FLOOR_H / 2 + 0.9, z + dz, { rz: tilt, cast: false });
+    }
+  }
+
+  /** Upper floors: the lobby becomes a landing with the stair opening, railings and a floor sign. */
+  private buildLanding(): Section {
+    const L = this.layout!;
+    reseed(4242 + this.floor);
+    const k = new Kit();
+    const wk = new Kit();
+    const x0 = L.x0;
+    const lx = x0 + LOBBY_WIDTH / 2;
+    const hole = stairHole(this.floor);
+    // Floor and slab around the opening.
+    const pieces: Rect[] = [];
+    if (!hole) pieces.push({ x: lx, z: 0, w: LOBBY_WIDTH, d: DEPTH });
+    else {
+      const hx0 = hole.x - hole.w / 2, hx1 = hole.x + hole.w / 2, hz0 = hole.z - hole.d / 2, hz1 = hole.z + hole.d / 2;
+      pieces.push({ x: (x0 + hx0) / 2, z: 0, w: hx0 - x0, d: DEPTH });
+      pieces.push({ x: (hx1 + x0 + LOBBY_WIDTH) / 2, z: 0, w: x0 + LOBBY_WIDTH - hx1, d: DEPTH });
+      pieces.push({ x: hole.x, z: (Z0 + hz0) / 2, w: hole.w, d: hz0 - Z0 });
+      if (Z1 - hz1 > 0.01) pieces.push({ x: hole.x, z: (hz1 + Z1) / 2, w: hole.w, d: Z1 - hz1 });
+      // Railing along the open edges of the well.
+      k.add(G.box(hole.w, 0.05, 0.05), M.steel(), hole.x, 1.0, hz0, { cast: false });
+      for (let x = hx0; x <= hx1 + 0.01; x += hole.w / 8) k.add(G.box(0.04, 1.0, 0.04), M.charcoal(), x, 0.5, hz0, { cast: false });
+      const endX = (this.floor - 1) % 2 === 0 ? hx0 : hx1; // the low end of the arriving flight
+      k.add(G.box(0.05, 0.05, hole.d), M.steel(), endX, 1.0, hole.z, { cast: false });
+    }
+    for (const r of pieces) {
+      if (r.w < 0.01 || r.d < 0.01) continue;
+      k.add(texturedBox(r.w, 0.35, r.d, 3.3), this.floors.slab, r.x, -0.175, r.z);
+      k.add(floorGeo(r.w, r.d, 2.4), this.floors.terrazzo, r.x, 0.006, r.z, { cast: false });
+    }
+    // West wall: windows the whole way (no entrance up here).
+    const wx = x0 - T / 2;
+    const bays = Math.max(1, Math.round(DEPTH / 2.2));
+    const step = DEPTH / bays;
+    for (let j = 0; j < bays; j++) {
+      const mid = Z0 + step * (j + 0.5);
+      wk.add(G.box(T, SILL, step), this.westFade, wx, SILL / 2, mid);
+      wk.add(G.box(T, WALL_H - HEAD, step), this.westFade, wx, (HEAD + WALL_H) / 2, mid);
+      wk.add(G.box(0.04, HEAD - SILL, step - 0.3), glassMat, wx, (SILL + HEAD) / 2, mid, { cast: false });
+    }
+    // Floor sign on the north wall, then the corridor columns.
+    const name = COMPANY.floors[this.floor];
+    wk.add(G.box(6.4, 1.3, 0.06), M.wood(), lx + 0.6, 1.75, Z0 + 0.04);
+    wallSign(wk, `Floor ${this.floor + 1}${name ? `  ${name}` : ''}`, lx + 0.6, 1.75, Z0 + 0.08, 6);
+    plantTall(k, lx - 3.4, Z0 + 0.8, 3);
+    plantTall(k, lx + 4.3, Z0 + 0.8, 0);
+    waterCooler(k, x0 + 0.5, -2.6, Math.PI / 2);
+    for (const x of [lx - 2.5, lx + 0.6, lx + 3.4]) pendant(k, x, Z0 + 3.6, 2.4, '#f1e6d3');
+    for (const z of [-CORRIDOR / 2, CORRIDOR / 2]) k.add(G.rbox(0.4, WALL_H, 0.4, 0.04), M.offWhite(), x0 + LOBBY_WIDTH, WALL_H / 2, z);
+    this.stairFlight(k);
+    return this.add({ key: 'landing', group: k.build(), tall: wk.build() });
   }
 
   // ---------------------------------------------------------------- units
@@ -613,4 +709,16 @@ function labelGeo(width: number) {
   const w = Math.round(width * 10) / 10;
   if (!labelGeos.has(w)) labelGeos.set(w, new PlaneGeometry(w, w * 0.1875));
   return labelGeos.get(w)!;
+}
+
+/** A wall-mounted text sign (floor names on the landings). */
+function wallSign(k: Kit, text: string, x: number, y: number, z: number, width: number) {
+  const { ctx, canvas, texture } = makeCanvas(1024, 192);
+  ctx.fillStyle = '#2e4a3a';
+  ctx.font = `700 92px ${UI_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 4, canvas.width - 60);
+  texture.needsUpdate = true;
+  k.add(new PlaneGeometry(width, width * 0.1875), new MeshBasicMaterial({ map: texture, transparent: true }), x, y, z, { cast: false });
 }

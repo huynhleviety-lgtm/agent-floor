@@ -8,26 +8,30 @@ export const COMPANY = {
   short: 'VWI',
   title: 'VWI Headquarters',
   tagline: 'Crafted in Vietnam. Trusted worldwide.',
-  // Rooms that always exist, in corridor order per wing (west to east). hue is the team colour (degrees).
+  // Storeys from the ground up. Every department and hall names its floor (index into this list).
+  floors: ['Warehouse & Logistics', 'Factory', 'Offices', 'Executive'],
+  // Teams the company does not know (other projects) go to this floor.
+  defaultFloor: 2,
+  // Rooms that always exist, in corridor order per floor and wing (west to east). hue is the team colour (degrees).
   departments: [
-    { name: 'CEO Office', wing: 'north', hue: 150, decor: 'executive' },
-    { name: 'Command Center', wing: 'north', hue: 205, decor: 'command' },
-    { name: 'Sales', wing: 'north', hue: 28, decor: 'sales' },
-    { name: 'Finance', wing: 'north', hue: 48, decor: 'finance' },
-    { name: 'Procurement', wing: 'north', hue: 96, decor: 'procurement' },
-    { name: 'Human Resources', wing: 'north', hue: 340, decor: 'hr' },
-    { name: 'Design & Engineering', wing: 'south', hue: 262, decor: 'design' },
-    { name: 'Production Management', wing: 'south', hue: 8, decor: 'production' },
-    { name: 'Quality Control', wing: 'south', hue: 188, decor: 'quality' },
-    { name: 'Export & Logistics', wing: 'south', hue: 212, decor: 'export' },
-    { name: 'Warehouse Office', wing: 'south', hue: 36, decor: 'warehouse' },
+    { name: 'Warehouse Office', floor: 0, wing: 'north', hue: 36, decor: 'warehouse' },
+    { name: 'Production Management', floor: 1, wing: 'north', hue: 8, decor: 'production' },
+    { name: 'Sales', floor: 2, wing: 'north', hue: 28, decor: 'sales' },
+    { name: 'Finance', floor: 2, wing: 'north', hue: 48, decor: 'finance' },
+    { name: 'Procurement', floor: 2, wing: 'north', hue: 96, decor: 'procurement' },
+    { name: 'Human Resources', floor: 2, wing: 'north', hue: 340, decor: 'hr' },
+    { name: 'Design & Engineering', floor: 2, wing: 'south', hue: 262, decor: 'design' },
+    { name: 'Export & Logistics', floor: 2, wing: 'south', hue: 212, decor: 'export' },
+    { name: 'Quality Control', floor: 2, wing: 'south', hue: 188, decor: 'quality' },
+    { name: 'CEO Office', floor: 3, wing: 'north', hue: 150, decor: 'executive' },
+    { name: 'Command Center', floor: 3, wing: 'north', hue: 205, decor: 'command' },
   ],
   // Shared halls that close each wing (kinds: meeting kitchen lounge games booths factory warehouse).
   amenities: [
-    { kind: 'meeting', name: 'Boardroom', wing: 'north', w: 9 },
-    { kind: 'lounge', name: 'Employee Lounge', wing: 'north', w: 9 },
-    { kind: 'factory', name: 'Factory Floor', wing: 'south', w: 26 },
-    { kind: 'warehouse', name: 'Warehouse', wing: 'south', w: 18 },
+    { kind: 'lounge', name: 'Employee Lounge', floor: 0, wing: 'north', w: 10 },
+    { kind: 'warehouse', name: 'Warehouse', floor: 0, wing: 'south', w: 30 },
+    { kind: 'factory', name: 'Factory Floor', floor: 1, wing: 'south', w: 34 },
+    { kind: 'meeting', name: 'Boardroom', floor: 3, wing: 'south', w: 12 },
   ],
   // Claude Code subagent type (or role) -> department. The session itself uses AGENT_FLOOR_TEAM.
   agentTeams: {

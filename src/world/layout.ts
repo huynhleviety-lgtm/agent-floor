@@ -33,6 +33,55 @@ export const BUILDING_X0 = -24;
 /** Static sections of the shell are built in fixed-width segments and cached. */
 export const SEGMENT = 13.2;
 
+/** Storey height (floor to floor), metres. */
+export const FLOOR_H = 3.8;
+const DEPTH_ALL = CORRIDOR + OFFICE_D * 2;
+/**
+ * The stair core sits along the south side of the lobby: a switchback whose flights
+ * alternate between two lanes so no flight ever runs under another. Lane 0 climbs east,
+ * lane 1 climbs west. Flight k (from floor k to k+1) uses lane k % 2.
+ */
+export const STAIR = {
+  xa: BUILDING_X0 + 2.6,
+  xb: BUILDING_X0 + 2.6 + 6.3,
+  lanes: [DEPTH_ALL / 2 - 1.15, DEPTH_ALL / 2 - 2.75] as const,
+  width: 1.4,
+};
+/** A path point: x, z and optionally y (height above the frame it is expressed in). */
+export type P = [number, number] | [number, number, number];
+
+/** Opening in the slab of `floor` that the flight arriving from below passes through. */
+export function stairHole(floor: number): Rect | null {
+  if (floor < 1) return null;
+  const lane = (floor - 1) % 2;
+  const run = STAIR.xb - STAIR.xa;
+  const [a, b] = lane === 0 ? [STAIR.xa + run * 0.3, STAIR.xb + 0.25] : [STAIR.xa - 0.25, STAIR.xb - run * 0.3];
+  return { x: (a + b) / 2, z: STAIR.lanes[lane], w: b - a, d: STAIR.width + 0.1 };
+}
+
+/**
+ * World-space route between two floors through the stair core, from the corridor end
+ * of floor `a` to the corridor end of floor `b` (empty when a === b). Points carry y.
+ */
+export function stairs(a: number, b: number): [number, number, number][] {
+  if (a === b) return [];
+  const hub = BUILDING_X0 + LOBBY_W - 0.5;
+  const up = (lo: number, hi: number) => {
+    const out: [number, number, number][] = [];
+    for (let k = lo; k < hi; k++) {
+      const lane = k % 2;
+      const z = STAIR.lanes[lane];
+      const dir = lane === 0 ? 1 : -1;
+      const foot = lane === 0 ? STAIR.xa : STAIR.xb;
+      const top = lane === 0 ? STAIR.xb : STAIR.xa;
+      out.push([foot - dir * 0.7, z, k * FLOOR_H], [foot, z, k * FLOOR_H], [top, z, (k + 1) * FLOOR_H], [top + dir * 0.7, z, (k + 1) * FLOOR_H]);
+    }
+    return out;
+  };
+  const flights = a < b ? up(a, b) : up(b, a).reverse();
+  return [[hub, 0, a * FLOOR_H], ...flights, [hub, 0, b * FLOOR_H]];
+}
+
 export interface Seat {
   /** Room-local seat position (where the chair is). */
   x: number;
@@ -59,8 +108,11 @@ export interface RoomLayout {
   podRight: number;
   hasLead: boolean;
   seats: Map<string, Seat>;
-  /** Local path from the building entrance to just inside this office's door. */
-  entry: [number, number][];
+  /** Local path from the building entrance to just inside this office's door (y relative to this floor). */
+  entry: P[];
+  floor: number;
+  /** Height of this floor. */
+  y: number;
   /** World-space point in the corridor right outside the door. */
   doorWorld: [number, number];
 }
@@ -77,6 +129,8 @@ export type AmenityKind = 'kitchen' | 'meeting' | 'lounge' | 'games' | 'booths' 
 export interface Amenity {
   kind: AmenityKind;
   name?: string;
+  floor: number;
+  y: number;
   rect: Rect;
   side: 'north' | 'south';
 }
@@ -95,6 +149,8 @@ export interface BuildingLayout {
   entrance: [number, number];
   /** Changes whenever the building shell has to be rebuilt. */
   key: string;
+  /** One single-storey layout per floor, ground first (the top level only). */
+  floors: { index: number; name: string; y: number; plan: BuildingLayout }[];
 }
 
 /** Remembers seats, leads and which wing each team sits in, so nothing jumps around. */
@@ -156,6 +212,12 @@ function officeWidth(podSlots: number, hasLead: boolean) {
   return { w, cols, extra: w - need };
 }
 
+/** World point (with optional y) into a room's local frame, y relative to the room's floor. */
+export function toLocal3(room: { x: number; z: number; yaw: number; y: number }, p: P): P {
+  const [lx, lz] = toLocal(room, [p[0], p[1]]);
+  return [lx, lz, (p[2] ?? room.y) - room.y];
+}
+
 /** Rotate a world-space point into an office's local frame. */
 export function toLocal(room: { x: number; z: number; yaw: number }, p: [number, number]): [number, number] {
   const dx = p[0] - room.x;
@@ -166,7 +228,8 @@ export function toLocal(room: { x: number; z: number; yaw: number }, p: [number,
   return [dx * c - dz * s, dx * s + dz * c];
 }
 
-type Draft = Omit<RoomLayout, 'x' | 'z' | 'yaw' | 'entry' | 'doorWorld'>;
+type Draft = Omit<RoomLayout, 'x' | 'z' | 'yaw' | 'entry' | 'doorWorld' | 'floor' | 'y'>;
+type HallDef = { kind: AmenityKind; name?: string; w: number; side: 'north' | 'south' };
 
 /** Teams in the world plus the company's fixed departments (which exist even when empty). */
 export function allTeams(state: WorldState): Record<string, Team> {
@@ -179,10 +242,39 @@ export function allTeams(state: WorldState): Record<string, Team> {
   return out;
 }
 
+const deptWing = new Map(COMPANY.departments.map((d) => [slug(d.name), d.wing]));
+const deptFloor = new Map(COMPANY.departments.map((d) => [slug(d.name), d.floor]));
+
 export function computeLayout(state: WorldState, book: SeatBook): BuildingLayout {
   book.assign(state);
   const teams = Object.values(allTeams(state)).sort((a, b) => a.order - b.order);
-  const deptWing = new Map(COMPANY.departments.map((d) => [slug(d.name), d.wing]));
+  const count = Math.max(1, COMPANY.floors.length);
+  const floorOf = (id: string) => Math.min(count - 1, deptFloor.get(id) ?? (COMPANY.floors.length ? COMPANY.defaultFloor : 0));
+  const halls = (f: number): HallDef[] =>
+    COMPANY.amenities.length
+      ? COMPANY.amenities.filter((a) => (a.floor ?? 0) === f).map((a) => ({ kind: a.kind as AmenityKind, name: a.name, w: a.w, side: a.wing }))
+      : [
+          { kind: 'meeting', w: MEETING_W, side: 'north' },
+          { kind: 'kitchen', w: KITCHEN_W, side: 'north' },
+          { kind: 'lounge', w: LOUNGE_W, side: 'south' },
+        ];
+  const per = (f: number) => teams.filter((t) => floorOf(t.id) === f);
+  // Every storey has the same length so the building is one box: measure, then pad to the longest.
+  let wingLength = 0;
+  for (let f = 0; f < count; f++) wingLength = Math.max(wingLength, computeFloor(per(f), halls(f), book, f, 0).x1 - BUILDING_X0 - LOBBY_W);
+  const floors = [...Array(count).keys()].map((f) => computeFloor(per(f), halls(f), book, f, wingLength));
+  const g = floors[0];
+  return {
+    ...g,
+    amenities: floors.flatMap((p) => p.amenities),
+    rooms: new Map(floors.flatMap((p) => [...p.rooms])),
+    key: floors.map((p) => p.key).join('#'),
+    floors: floors.map((plan, i) => ({ index: i, name: COMPANY.floors[i] || '', y: i * FLOOR_H, plan })),
+  };
+}
+
+function computeFloor(teams: Team[], hallDefs: HallDef[], book: SeatBook, floor: number, padTo: number): BuildingLayout {
+  const y = floor * FLOOR_H;
 
   // --- size every office and place it in a wing
   const wing: Record<'north' | 'south', Draft[]> = { north: [], south: [] };
@@ -262,22 +354,21 @@ export function computeLayout(state: WorldState, book: SeatBook): BuildingLayout
   }
 
   // --- amenities close each wing, then pad the shorter wing so the building is a box
-  const amenities: { kind: AmenityKind; name?: string; w: number; side: 'north' | 'south' }[] = COMPANY.amenities.length
-    ? COMPANY.amenities.map((a) => ({ kind: a.kind as AmenityKind, name: a.name, w: a.w, side: a.wing }))
-    : [
-        { kind: 'meeting', w: MEETING_W, side: 'north' },
-        { kind: 'kitchen', w: KITCHEN_W, side: 'north' },
-        { kind: 'lounge', w: LOUNGE_W, side: 'south' },
-      ];
+  const amenities: HallDef[] = hallDefs.map((a) => ({ ...a }));
   const sum = (side: 'north' | 'south') => amenities.filter((a) => a.side === side).reduce((n, a) => n + a.w, 0);
   const lenN = wingLen.north + sum('north');
   const lenS = wingLen.south + sum('south');
-  const wingLength = Math.max(lenN, lenS);
+  const wingLength = Math.max(lenN, lenS, padTo, 9);
   const pad = (gap: number): AmenityKind => (gap > 5.5 ? 'games' : 'booths');
   // Padding sits right after the rooms so the named halls keep the far ends.
   const padAt = (side: 'north' | 'south') => amenities.findIndex((a) => a.side === side);
-  if (lenS < lenN - 0.01) amenities.splice(Math.max(0, padAt('south')), 0, { kind: pad(lenN - lenS), w: lenN - lenS, side: 'south' });
-  if (lenN < lenS - 0.01) amenities.splice(Math.max(0, padAt('north')), 0, { kind: pad(lenS - lenN), w: lenS - lenN, side: 'north' });
+  for (const [side, len] of [['south', lenS], ['north', lenN]] as const) {
+    const gap = wingLength - len;
+    if (gap > 0.01) {
+      const at = padAt(side);
+      amenities.splice(at < 0 ? amenities.length : at, 0, { kind: pad(gap), w: gap, side });
+    }
+  }
 
   const length = LOBBY_W + wingLength;
   const depth = CORRIDOR + OFFICE_D * 2;
@@ -298,14 +389,19 @@ export function computeLayout(state: WorldState, book: SeatBook): BuildingLayout
       const pos = { x: cx, z: wingZ[side], yaw };
       // From the street, through the lobby, down the corridor to this door.
       const doorWorldX = cx + (side === 'north' ? dft.doorX : -dft.doorX);
-      const entryWorld: [number, number][] = [entrance, [x0 + 1.5, 0], corridorStart, [doorWorldX, 0]];
-      const entry = entryWorld.map((p) => toLocal(pos, p));
+      // Upper floors: through the lobby to the stair core, up, then along this floor's corridor.
+      const entryWorld: P[] =
+        floor === 0
+          ? [entrance, [x0 + 1.5, 0], corridorStart, [doorWorldX, 0]]
+          : [[...entrance, 0], [x0 + 1.5, 0, 0], ...stairs(0, floor).slice(1), [doorWorldX, 0, y]];
+      const frame = { ...pos, y };
+      const entry = entryWorld.map((p) => toLocal3(frame, p.length === 2 ? [p[0], p[1], y] : p));
       entry.push([dft.doorX, dft.d / 2 + 0.3]);
-      rooms.set(dft.team.id, { ...dft, x: cx, z: wingZ[side], yaw, entry, doorWorld: [doorWorldX, 0] });
+      rooms.set(dft.team.id, { ...dft, x: cx, z: wingZ[side], yaw, entry, doorWorld: [doorWorldX, 0], floor, y });
       x += dft.w;
     }
     for (const a of amenities.filter((a) => a.side === side)) {
-      placedAmenities.push({ kind: a.kind, name: a.name, side, rect: { x: x + a.w / 2, z: wingZ[side], w: a.w, d: OFFICE_D } });
+      placedAmenities.push({ kind: a.kind, name: a.name, floor, y, side, rect: { x: x + a.w / 2, z: wingZ[side], w: a.w, d: OFFICE_D } });
       x += a.w;
     }
   }
@@ -326,5 +422,6 @@ export function computeLayout(state: WorldState, book: SeatBook): BuildingLayout
     rooms,
     entrance,
     key,
+    floors: [],
   };
 }

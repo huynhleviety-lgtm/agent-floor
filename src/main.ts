@@ -5,6 +5,7 @@ import { connect, isDemoRunning, startDemo } from './core/connection';
 import { store } from './core/store';
 import { Hud } from './ui/hud';
 import { mountConsolePanel } from './ui/console-panel';
+import { mountFloorPicker } from './ui/floor-picker';
 import { World } from './world/World';
 import type { ThemeName } from './world/palette';
 
@@ -64,7 +65,8 @@ async function boot() {
     startDemo: () => {
       if (!isDemoRunning()) startDemo();
     },
-  });
+  })
+  mountFloorPicker(app, world);
 
   function applyTheme(next: ThemeName, persist = false) {
     theme = next;

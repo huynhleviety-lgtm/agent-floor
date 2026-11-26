@@ -33,7 +33,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { Agent, Effect, WorldState } from '../../shared/protocol';
 import { Character, findAgentId, PICK_LAYER } from './Character';
 import { Courier } from './Courier';
-import { allTeams, computeLayout, SeatBook, toLocal, type BuildingLayout, type RoomLayout } from './layout';
+import { allTeams, computeLayout, FLOOR_H, SeatBook, stairs, toLocal3, type BuildingLayout, type P, type RoomLayout } from './layout';
 import { OFFICE_D } from './layout';
 import { visitFor } from '../../shared/company';
 import { Building } from './Building';
@@ -91,7 +91,10 @@ export class World {
   private rooms = new Map<string, TeamRoom>();
   private agents = new Map<string, Seated>();
   private plan: BuildingLayout | null = null;
-  private building = new Building();
+  /** One shell per storey, ground first. */
+  private buildings: Building[] = [];
+  /** Highest floor shown (null: all). Floors above it are hidden so you can look in. */
+  private floorView: number | null = null;
 
   /** The building's outline, the thing the camera frames. */
   private footprint() {
@@ -163,7 +166,7 @@ export class World {
     this.ground.rotation.x = -Math.PI / 2;
     this.ground.position.y = -0.3;
     this.ground.receiveShadow = true;
-    this.scene.add(this.ground, this.courier.root, this.building.root);
+    this.scene.add(this.ground, this.courier.root);
 
     this.camera.position.set(18, 20, 24);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -227,7 +230,7 @@ export class World {
     applyThemeToMaterials(theme);
     setDeskLamps(p.lampIntensity);
     setNightGlow(theme === 'dark');
-    this.building.setTheme(theme);
+    for (const b of this.buildings) b.setTheme(theme);
     for (const r of this.rooms.values()) r.setTheme(theme);
     this.refreshRooms();
     this.shadowDirty = true;
@@ -277,7 +280,18 @@ export class World {
     const instant = this.instantNext;
     this.instantNext = false;
     this.plan = computeLayout(state, this.book);
-    this.building.update(this.plan);
+    const count = this.plan.floors.length;
+    while (this.buildings.length < count) {
+      const b = new Building(this.buildings.length, count);
+      b.setTheme(this.theme);
+      this.buildings.push(b);
+      this.scene.add(b.root);
+    }
+    this.plan.floors.forEach((f, i) => {
+      this.buildings[i].root.position.y = f.y;
+      this.buildings[i].update(f.plan);
+    });
+    this.applyFloorView();
 
     // Rooms
     for (const [id, room] of this.layout) {
@@ -344,16 +358,43 @@ export class World {
     }
   }
 
+  /** Show floors up to `n` (null: all) and look at that floor. */
+  setFloorView(n: number | null) {
+    const top = this.plan ? this.plan.floors.length - 1 : 0;
+    this.floorView = n === null ? null : Math.max(0, Math.min(top, n));
+    this.applyFloorView();
+    this.shadowDirty = true;
+    this.frameAll();
+  }
+
+  get floorCount() {
+    return this.plan?.floors.length ?? 1;
+  }
+
+  get currentFloor() {
+    return this.floorView;
+  }
+
+  private applyFloorView() {
+    const max = this.floorView ?? Infinity;
+    this.buildings.forEach((b, i) => (b.root.visible = i <= max));
+    for (const [id, r] of this.rooms) {
+      const room = this.layout.get(id);
+      r.root.visible = !room || room.floor <= max;
+    }
+  }
+
   /** Room-local route from an office door down the corridor to a free spot in a hall. */
-  private visitPath(room: RoomLayout, kind: string): [number, number][] | null {
+  private visitPath(room: RoomLayout, kind: string): P[] | null {
     const hall = this.plan?.amenities.find((a) => a.kind === kind);
     if (!hall) return null;
     const n = [...this.agents.values()].filter((a) => a.visiting === kind).length;
     const inward = hall.side === 'north' ? -1 : 1;
     const spotX = hall.rect.x + (((n % 5) - 2) * 0.9);
     const spotZ = hall.rect.z - inward * (OFFICE_D / 2 - 1.6 - Math.floor(n / 5) * 0.9);
-    const world: [number, number][] = [room.doorWorld, [hall.rect.x, 0], [spotX, spotZ]];
-    return [[room.doorX, room.d / 2 + 0.3], ...world.map((p) => toLocal(room, p))];
+    // Down the corridor, through the stair core if the hall is on another floor, into the hall.
+    const world: P[] = [[...room.doorWorld, room.y], ...stairs(room.floor, hall.floor), [hall.rect.x, 0, hall.y], [spotX, spotZ, hall.y]];
+    return [[room.doorX, room.d / 2 + 0.3], ...world.map((p) => toLocal3(room, p))];
   }
 
   /** Redraw door signs and whiteboards (cheap: each room skips when nothing changed). */
@@ -377,7 +418,7 @@ export class World {
     s.leaving = true;
     const room = this.layout.get(s.team);
     // Walk back out the way they came: through the office door, down the corridor, out the front.
-    const exit: [number, number][] = room ? [...room.entry].reverse() : [[0, 6]];
+    const exit: P[] = room ? [...room.entry].reverse() : [[0, 6]];
     if (this.reduced) return this.dropAgent(id);
     s.character.leave(exit, () => this.dropAgent(id));
   }
@@ -457,7 +498,7 @@ export class World {
     this.autoFrame = false;
     const { w, d } = r.size;
     const c = r.center;
-    const target = new Vector3(c.x, 0.6, c.z);
+    const target = new Vector3(c.x, c.y + 0.6, c.z);
     const dir = new Vector3(0.55, 0.85, 1).normalize();
     const dist = this.fitDistance([{ x: c.x, z: c.z, w, d }], target, dir, 0.92);
     this.flyTo(target, target.clone().add(dir.multiplyScalar(dist)), null);
@@ -468,12 +509,12 @@ export class World {
    * Binary-searches the distance along `dir`, then nudges the target in screen
    * space so the content is centred, and repeats. Mutates `target`.
    */
-  private fitDistance(rects: { x: number; z: number; w: number; d: number }[], target: Vector3, dir: Vector3, margin: number) {
+  private fitDistance(rects: { x: number; z: number; w: number; d: number; y0?: number; y1?: number }[], target: Vector3, dir: Vector3, margin: number) {
     const probe = this.camera.clone();
     const corners: Vector3[] = [];
     for (const r of rects)
       for (const x of [r.x - r.w / 2, r.x + r.w / 2])
-        for (const z of [r.z - r.d / 2, r.z + r.d / 2]) for (const y of [0, 2.2]) corners.push(new Vector3(x, y, z));
+        for (const z of [r.z - r.d / 2, r.z + r.d / 2]) for (const y of [r.y0 ?? 0, r.y1 ?? 2.2]) corners.push(new Vector3(x, y, z));
     const v = new Vector3();
     const extent = (dist: number) => {
       probe.position.copy(target).addScaledVector(dir, dist);
@@ -523,10 +564,14 @@ export class World {
     const b = this.footprint();
     this.framedKey = `${b.w.toFixed(1)}x${b.d.toFixed(1)}`;
     this.autoFrame = true;
-    const target = new Vector3(b.cx, 0.4, b.cz);
+    // Frame the floor being looked at, or the whole building height when showing all floors.
+    const top = this.floorCount - 1;
+    const y0 = this.floorView === null ? 0 : this.floorView * FLOOR_H;
+    const y1 = (this.floorView ?? top) * FLOOR_H + 2.2;
+    const target = new Vector3(b.cx, y0 + 0.4, b.cz);
     // Portrait: look more head-on so the stacked rooms run up the screen.
     const dir = (this.portrait ? new Vector3(0.15, 1.5, 1) : new Vector3(0.55, 0.95, 1)).normalize();
-    const dist = this.fitDistance([{ x: b.cx, z: b.cz, w: b.w, d: b.d }], target, dir, 0.97);
+    const dist = this.fitDistance([{ x: b.cx, z: b.cz, w: b.w, d: b.d, y0, y1 }], target, dir, 0.97);
     const position = target.clone().add(dir.multiplyScalar(Math.max(dist, 12)));
     if (instant) {
       this.controls.target.copy(target);
@@ -622,7 +667,8 @@ export class World {
     this.raycaster.setFromCamera(p, this.camera);
     // Only hit boxes live on the pick layer: one box per agent, one slab per office.
     this.raycaster.layers.set(PICK_LAYER);
-    const roots = [...this.rooms.values()].map((r) => r.root);
+    // Raycasts ignore visibility, so leave out floors hidden by the floor picker.
+    const roots = [...this.rooms.values()].filter((r) => r.root.visible).map((r) => r.root);
     const hits = this.raycaster.intersectObjects(roots, true);
     for (const h of hits) {
       const agent = findAgentId(h.object);
@@ -650,7 +696,10 @@ export class World {
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
     const v = new Vector3();
+    // Agents standing above the floor being viewed (hidden floors, upper stairs) get no tag.
+    const ceiling = this.floorView === null ? Infinity : this.floorView * FLOOR_H + 1.2;
     for (const [id, s] of this.agents) {
+      const above = s.character.root.getWorldPosition(v).y > ceiling;
       s.character.headWorld(v);
       v.y += 0.62;
       const depth = v.distanceTo(this.camera.position);
@@ -660,7 +709,7 @@ export class World {
         x: (v.x * 0.5 + 0.5) * w,
         y: (-v.y * 0.5 + 0.5) * h,
         depth,
-        visible: v.z < 1 && s.character.root.visible && !s.leaving,
+        visible: v.z < 1 && s.character.root.visible && !s.leaving && !above && Boolean(s.character.root.parent?.parent?.visible),
       });
     }
     return out;
@@ -697,7 +746,7 @@ export class World {
         s.desk.update(dt, this.elapsed, agent, dark, s.character.isSeated(), s.character.root.rotation.y, near);
       }
     }
-    this.building.tick(dt, this.camera);
+    for (const b of this.buildings) b.tick(dt, this.camera);
     this.courier.update(dt);
     this.updateCamera(dt);
     this.frameNo++;
@@ -723,7 +772,7 @@ export class World {
   private placeNightLights() {
     const night = this.theme === 'dark';
     const spots = night
-      ? [...[...this.rooms.values()].map((r) => r.center.clone().setY(2.9)), ...this.building.lightSpots()]
+      ? [...[...this.rooms.values()].filter((r) => r.root.visible).map((r) => r.center.clone().setY(r.center.y + 2.9)), ...this.buildings.filter((b) => b.root.visible).flatMap((b) => b.lightSpots())]
       : [];
     const t = this.controls.target;
     spots.sort((a, b) => a.distanceToSquared(t) - b.distanceToSquared(t));

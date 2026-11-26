@@ -1,10 +1,12 @@
-export interface Department { name: string; wing: 'north' | 'south'; hue: number; decor: string }
-export interface CompanyAmenity { kind: string; name: string; wing: 'north' | 'south'; w: number }
+export interface Department { name: string; floor: number; wing: 'north' | 'south'; hue: number; decor: string }
+export interface CompanyAmenity { kind: string; name: string; floor: number; wing: 'north' | 'south'; w: number }
 export const COMPANY: {
   name: string;
   short: string;
   title: string;
   tagline: string;
+  floors: string[];
+  defaultFloor: number;
   departments: Department[];
   amenities: CompanyAmenity[];
   agentTeams: Record<string, string>;

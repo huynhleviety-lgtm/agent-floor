@@ -25,3 +25,9 @@ test('Claude subagents join their department, the session keeps its own room', (
   const other = fromClaude({ hook_event_name: 'PreToolUse', session_id: 's1', cwd: '/x/app', tool_name: 'Agent', tool_use_id: 't2', tool_input: { subagent_type: 'code-reviewer' } });
   assert.equal(other.find((e) => e.type === 'join').team, 'app');
 });
+
+test('every department and hall is on a floor that exists', () => {
+  const n = COMPANY.floors.length;
+  for (const d of [...COMPANY.departments, ...COMPANY.amenities]) assert.ok(d.floor >= 0 && d.floor < n, `${d.name} on floor ${d.floor}`);
+  assert.ok(COMPANY.defaultFloor >= 0 && COMPANY.defaultFloor < n);
+});

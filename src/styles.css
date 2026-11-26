@@ -1181,3 +1181,43 @@ button {
   color: #fff;
 }
 @media (max-width: 760px) { .console-panel { width: 100% !important; } }
+
+/* ---------------------------------------------------------------- floor picker */
+.floor-picker {
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 14px;
+}
+.floor-picker button {
+  all: unset;
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: 26px auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 6px;
+  border-radius: 9px;
+  font-size: 13px;
+  color: var(--text);
+}
+.floor-picker b {
+  display: grid;
+  place-items: center;
+  height: 26px;
+  border-radius: 7px;
+  background: rgba(46, 74, 58, 0.1);
+  font-weight: 700;
+}
+.floor-picker span { color: var(--muted, #6b726e); white-space: nowrap; }
+.floor-picker button:hover b { background: rgba(46, 74, 58, 0.2); }
+.floor-picker button[aria-pressed='true'] b { background: #2e4a3a; color: #fff; }
+.floor-picker button[aria-pressed='true'] span { color: var(--text); font-weight: 600; }
+.floor-picker button:focus-visible { outline: 2px solid #a06a3b; }
+@media (max-width: 760px) { .floor-picker span { display: none; } }
